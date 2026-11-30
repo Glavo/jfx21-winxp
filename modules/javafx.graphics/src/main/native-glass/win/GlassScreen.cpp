@@ -122,10 +122,19 @@ void GlassScreen::LoadDPIFuncs(jint awareRequested)
         }
 #endif /* DEBUG_DPI */
     } else {
-        BOOL ok = ::SetProcessDPIAware();
+        HMODULE user32 = LoadLibraryW(L"user32.dll");
+        if (user32) {
+            typedef BOOL (WINAPI *SetDPIAwareFunc)();
+            SetDPIAwareFunc setDPIAware = reinterpret_cast<SetDPIAwareFunc>(
+                    GetProcAddress(user32, "SetProcessDPIAware"));
+            if (setDPIAware) {
+                BOOL ok = setDPIAware();
 #ifdef DEBUG_DPI
-        fprintf(stderr, "Could not find SetProcessDpiAwareness function, SetProcessDPIAware returned %d\n", ok);
+                fprintf(stderr, "SetProcessDPIAware returned %d\n", ok);
 #endif /* DEBUG_DPI */
+            }
+            FreeLibrary(user32);
+        }
     }
     if (pGetProcessDPIAwareness) {
         Process_DPI_Awareness awareness;

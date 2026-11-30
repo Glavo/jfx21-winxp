@@ -550,7 +550,7 @@ JNIEXPORT jstring JNICALL Java_com_sun_glass_ui_win_WinApplication__1getDefaultB
 
     // Use AssocQueryString to get the default browser
     HRESULT hr = AssocQueryStringW(
-        ASSOCF_NONE,            // No special flags
+        0,                      // No special flags
         ASSOCSTR_COMMAND,       // Request the command string
         fileExtension,          // File extension
         NULL,                   // pszExtra (optional)

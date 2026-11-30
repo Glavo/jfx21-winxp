@@ -29,6 +29,7 @@ REM Clean out the current settings
 set INCLUDE=
 set LIB=
 set LIBPATH=
+if "%JFX_WINXP%"=="1" goto winxp
 
 REM Run the vsvars32.bat (12.0) / vcvars32.bat (15.0) file, sending it's output to neverland.
 REM The current officially supported Visual Studio version is 15.0.
@@ -70,7 +71,34 @@ if NOT "%WINSDKPATH%"=="" call "%WINSDKPATH%\Bin\SetEnv.Cmd" %SDKARCH% %CONF% > 
 set DEVENVDIR=%TEMPDEVENVDIR%
 set VSINSTALLDIR=%TEMPVSINSTALLDIR%
 set VCINSTALLDIR=%TEMPVCINSTALLDIR%
+goto emit
 
+:winxp
+set "VSVER=150"
+set "XPVSROOT="
+for /f "usebackq delims=" %%V in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.WinXP -property installationPath`) do set "XPVSROOT=%%V"
+if not defined XPVSROOT (
+    echo Install the v141 Windows XP component in Visual Studio Installer. 1>&2
+    exit /b 1
+)
+call "%XPVSROOT%\VC\Auxiliary\Build\vcvarsall.bat" %VCARCH% -vcvars_ver=14.16 > NUL
+if errorlevel 1 exit /b 1
+set "XPSDK="
+for /f "tokens=2,*" %%A in ('reg query "HKLM\SOFTWARE\Microsoft\Microsoft SDKs\Windows\v7.1A" /v InstallationFolder /reg:32 2^>nul') do if "%%A"=="REG_SZ" set "XPSDK=%%B"
+if not exist "%XPSDK%\Include\windows.h" (
+    echo Missing Windows 7.1A SDK. 1>&2
+    exit /b 1
+)
+set "XPUCRT=%UniversalCRTSdkDir%"
+if not exist "%XPUCRT%\Include\10.0.10240.0\ucrt\corecrt.h" (
+    echo Missing Windows 10.0.10240 UCRT SDK. 1>&2
+    exit /b 1
+)
+set "INCLUDE=%VCToolsInstallDir%include;%XPUCRT%\Include\10.0.10240.0\ucrt;%XPSDK%\Include"
+set "LIB=%VCToolsInstallDir%lib\x86;%XPUCRT%\Lib\10.0.10240.0\ucrt\x86;%XPSDK%\Lib"
+set "LIBPATH=%LIB%"
+
+:emit
 REM Create some vars that are not set with VS Express 2008
 if "%MSVCDIR%"=="" set MSVCDIR=%VCINSTALLDIR%
 REM Try using exe, com might be hanging in ssh environment?
@@ -98,4 +126,5 @@ echo windows.vs.VC_TOOLS_INSTALL_DIR=%VCToolsInstallDir%@@ENDOFLINE@@
 echo windows.vs.VC_TOOLS_REDIST_DIR=%VCToolsRedistDir%@@ENDOFLINE@@
 echo WINDOWS_SDK_DIR=%WindowsSdkDir%@@ENDOFLINE@@
 echo WINDOWS_SDK_VERSION=%WindowsSDKVersion%@@ENDOFLINE@@
+if "%JFX_WINXP%"=="1" echo windows.vs.WINSDKDLLINSTALLDIR=%XPUCRT%\Redist\ucrt\DLLs@@ENDOFLINE@@
 echo ############################################################

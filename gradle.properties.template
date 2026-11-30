@@ -117,6 +117,7 @@
 #   Linux           armv6sf
 #   Linux           swt
 #   Linux           android
+#   Windows         winxp (XP SP3 x86, v141 with the Windows XP component)
 #   Windows         win
 #   Windows         swt
 #   Window          android

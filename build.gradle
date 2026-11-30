@@ -218,7 +218,12 @@ void setupTools(String name, Closure loader, Closure processor) {
         // Create the properties file
         propFile.getParentFile().mkdirs();
         propFile.createNewFile();
-        loader(propFile);
+        try {
+            loader(propFile);
+        } catch (Exception ex) {
+            propFile.delete();
+            throw ex;
+        }
     }
 
     // Try reading the properties in order to define the properties. If the property file cannot
@@ -489,7 +494,11 @@ if (IS_STATIC_BUILD && IS_COMPILE_MEDIA) {
 // By default, target architecture = host architecture, but we allow different ones.
 // On Apple Silicon, default architecture must be "arm64", because clang does not accept
 // aarch64 as -arch parameter.
-defineProperty("TARGET_ARCH", (IS_MAC && IS_AARCH64) ? "arm64" : OS_ARCH)
+ext.IS_WINDOWS_XP = findProperty("COMPILE_TARGETS") == "winxp"
+defineProperty("TARGET_ARCH", IS_WINDOWS_XP ? "x86" : ((IS_MAC && IS_AARCH64) ? "arm64" : OS_ARCH))
+if (IS_WINDOWS_XP && (!IS_WINDOWS || TARGET_ARCH != "x86" || IS_COMPILE_WEBKIT || IS_COMPILE_MEDIA)) {
+    fail("The winxp target requires a Windows host, TARGET_ARCH=x86 and disabled native WebKit and Media builds")
+}
 
 // BUILD_TOOLS_DOWNLOAD_SCRIPT specifies a path of a gradle script which downloads
 // required build tools.
@@ -498,8 +507,8 @@ defineProperty("BUILD_TOOLS_DOWNLOAD_SCRIPT", "")
 // Define the SWT.jar that we are going to have to download during the build process based
 // on what platform we are compiling from (not based on our target).
 ext.SWT_FILE_NAME = IS_MAC ? "org.eclipse.swt.cocoa.macosx.x86_64_3.105.3.v20170228-0512" :
-    IS_WINDOWS && IS_64 ? "org.eclipse.swt.win32.win32.x86_64_3.105.3.v20170228-0512" :
-    IS_WINDOWS && !IS_64 ? "org.eclipse.swt.win32.win32.x86_3.105.3.v20170228-0512" :
+    IS_WINDOWS && TARGET_ARCH == "x86" ? "org.eclipse.swt.win32.win32.x86_3.105.3.v20170228-0512" :
+    IS_WINDOWS ? "org.eclipse.swt.win32.win32.x86_64_3.105.3.v20170228-0512" :
     IS_LINUX && IS_64 ? "org.eclipse.swt.gtk.linux.x86_64_3.105.3.v20170228-0512" :
     IS_LINUX && !IS_64 ? "org.eclipse.swt.gtk.linux.x86_3.105.3.v20170228-0512" : ""
 
@@ -1231,7 +1240,8 @@ if (BUILD_TOOLS_DOWNLOAD_SCRIPT != "") {
 // such as mac.gradle and linux.gradle and armhf.gradle. Additionally, the developer
 // can specify COMPILE_FLAGS_FILE to be a URL or path to a different gradle file
 // that will contain the appropriate flags.
-defineProperty("COMPILE_FLAGS_FILES", COMPILE_TARGETS.split(",").collect {"buildSrc/${it.trim()}.gradle"}.join(","))
+defineProperty("COMPILE_FLAGS_FILES", IS_WINDOWS_XP ? "buildSrc/win.gradle" :
+    COMPILE_TARGETS.split(",").collect {"buildSrc/${it.trim()}.gradle"}.join(","))
 if (COMPILE_TARGETS == "all") {
     def tmp = []
     File buildSrcDir = file("buildSrc")
@@ -1438,7 +1448,7 @@ logger.quiet("Java target version: ${JAVA_TARGET_VERSION}")
 if (IS_LINUX) {
     logger.quiet("GCC version: ${jfxBuildLinuxGccVersion}")
 } else if (IS_WINDOWS) {
-    logger.quiet("MSVC version: ${jfxBuildWindowsMsvcVersion}")
+    logger.quiet("MSVC version: ${IS_WINDOWS_XP ? file(WINDOWS_VS_VC_TOOLS_INSTALL_DIR).name : jfxBuildWindowsMsvcVersion}")
 } else if (IS_MAC) {
     logger.quiet("XCODE version: ${jfxBuildMacosxXcodeVersion}")
 }
@@ -1539,7 +1549,7 @@ void addNative(Project project, String name) {
             def variantProperties = variant == "" ? properties : properties.get(variant)
             def capitalVariant = variant.capitalize()
             def ccOutput = variant == "" ? nativeDir : file("$nativeDir/$variant")
-            def ccTask = project.task("cc${t.capital}$capitalName$capitalVariant", type: CCTask, group: "Build") {
+            def ccTask = project.task("cc${t.capital}$capitalName$capitalVariant", type: CCTask, dependsOn: project.compileFullJava, group: "Build") {
                 description = "Compiles native sources for ${name} for ${t.name}${capitalVariant != '' ? ' for variant ' + capitalVariant : ''}"
                 matches = ".*\\.c|.*\\.cpp|.*\\.m|.*\\.cc"
                 headers = headerDir
@@ -1558,7 +1568,7 @@ void addNative(Project project, String name) {
                 cleanTask.delete "$libRootDir/${t.name}"
             }
             nativeTask.dependsOn(linkTask)
-            if (IS_WINDOWS && t.name == "win" && (!IS_STATIC_BUILD || name == "glass")) {
+            if (IS_WINDOWS && (t.name == "win" || IS_WINDOWS_XP) && (!IS_STATIC_BUILD || name == "glass")) {
                 def rcTask = project.task("rc$capitalName$capitalVariant", type: CompileResourceTask, group: "Build") {
                     description = "Compiles native sources for $name"
                     matches = ".*\\.rc"
@@ -2336,6 +2346,7 @@ project(":graphics") {
         source += project.sourceSets.shaders.output
 
         destinationDirectory = project.sourceSets.main.java.destinationDirectory
+        outputs.dir "$buildDir/gensrc/headers"
         options.compilerArgs.addAll([
             '-h', "$buildDir/gensrc/headers/",  // Note: this creates the native headers
             '-implicit:none',
@@ -2464,7 +2475,9 @@ project(":graphics") {
             }
         }
 
-        ccWinPrismD3D.dependsOn generateD3DHeaders
+        tasks.named(IS_WINDOWS_XP ? "ccWinxpPrismD3D" : "ccWinPrismD3D").configure {
+            dependsOn generateD3DHeaders
+        }
     }
 
     // The Decora and Prism JSL files have to be generated in a very specific set of steps.
@@ -2540,7 +2553,7 @@ project(":graphics") {
             def capitalVariant = variant.capitalize()
             def ccOutput = variant == "" ? nativeDir : file("$nativeDir/$variant")
 
-            def ccTask = task("compileDecoraNativeShaders$capitalTarget$capitalVariant", type: CCTask, dependsOn: generateDecoraShaders) {
+            def ccTask = task("compileDecoraNativeShaders$capitalTarget$capitalVariant", type: CCTask, dependsOn: compileFullJava) {
                 description = "Compiles Decora SSE natives for ${t.name}${capitalVariant != '' ? ' for variant ' + capitalVariant : ''}"
                 matches = ".*\\.cc"
                 source file("$buildDir/gensrc/jsl-decora")
@@ -2561,7 +2574,7 @@ project(":graphics") {
                 cleanNativeDecora.delete "$libRootDir/$t.name/"
             }
 
-            if (IS_WINDOWS && target == "win") {
+            if (IS_WINDOWS && (target == "win" || IS_WINDOWS_XP)) {
                 def rcTask = project.task("rcDecoraNativeShaders$capitalTarget$capitalVariant", type: CompileResourceTask) {
                     description = "Compiles native sources for Decora SSE"
                     matches = ".*\\.rc"
@@ -2916,7 +2929,7 @@ project(":media") {
         media
     }
 
-    project.ext.buildModule = true
+    project.ext.buildModule = !IS_WINDOWS_XP
     project.ext.includeSources = true
     project.ext.moduleRuntime = true
     project.ext.moduleName = "javafx.media"
@@ -3522,7 +3535,7 @@ project(":web") {
     configurations {
         webkit
     }
-    project.ext.buildModule = true
+    project.ext.buildModule = !IS_WINDOWS_XP
     project.ext.includeSources = true
     project.ext.moduleRuntime = true
     project.ext.moduleName = "javafx.web"
@@ -5076,7 +5089,7 @@ compileTargets { t ->
     }
     buildModules.dependsOn(buildRunArgsTask)
 
-    def isWindows = IS_WINDOWS && t.name == "win";
+    def isWindows = IS_WINDOWS && (t.name == "win" || IS_WINDOWS_XP);
     def isMac = IS_MAC && t.name == "mac";
 
     // Create layout for modular classes
@@ -5200,7 +5213,6 @@ compileTargets { t ->
         def mediaProject = project(":media");
 
         def webProject = project(":web");
-        dependsOn(webProject.assemble)
 
         def swtProject = project(":swt");
 
@@ -5331,6 +5343,34 @@ compileTargets { t ->
         graphicsProject.tasks.getByName("copyLibFiles$t.capital").dependsOn(buildModuleGraphicsTask)
         graphicsProject.tasks.getByName("modularPublicationJar$t.capital").dependsOn(buildModuleGraphicsTask)
 
+        def buildModuleSWT = task("buildModuleSWT$t.capital", type: Copy) {
+            group = "Basic"
+            description = "copies SWT JAR"
+
+            // FIXME: the following is a hack to workaround the fact that there
+            // is no way to deliver javafx-swt.jar other than in one of the
+            // existing runtime modules.
+
+            dependsOn(buildModuleGraphicsTask) // we copy to the graphics module
+
+            if (COMPILE_SWT) {
+                def javafxSwtTask = tasks.getByName("javafxSwt$t.capital");
+                dependsOn(javafxSwtTask)
+                //enabled = COMPILE_SWT
+            }
+
+            // Copy javafx-swt.jar to the javafx-graphics module lib dir
+            from "${swtProject.buildDir}/libs/javafx-swt.jar"
+            into "${graphicsProject.buildDir}/${platformPrefix}module-lib"
+        }
+        graphicsProject.tasks.getByName("copyNativeFilesStandalone$t.capital").dependsOn(buildModuleSWT)
+        graphicsProject.tasks.getByName("copyLibFilesStandalone$t.capital").dependsOn(buildModuleSWT)
+        graphicsProject.tasks.getByName("copyLibFiles$t.capital").dependsOn(buildModuleSWT)
+        graphicsProject.tasks.getByName("modularPublicationJar$t.capital").dependsOn(buildModuleSWT)
+
+        dependsOn(buildModuleBaseTask, buildModuleGraphicsTask, buildModuleSWT)
+        if (IS_WINDOWS_XP) return
+
         def buildModuleMediaTask = task("buildModuleMedia$t.capital", type: Copy, dependsOn: [mediaProject.assemble, prepOpenJfxStubs]) {
             group = "Basic"
             description = "copies javafx.media native libraries"
@@ -5459,38 +5499,8 @@ compileTargets { t ->
         webProject.tasks.getByName("copyLibFiles$t.capital").dependsOn(buildModuleWeb)
         webProject.tasks.getByName("modularPublicationJar$t.capital").dependsOn(buildModuleWeb)
 
-        def buildModuleSWT = task("buildModuleSWT$t.capital", type: Copy) {
-            group = "Basic"
-            description = "copies SWT JAR"
 
-            // FIXME: the following is a hack to workaround the fact that there
-            // is no way to deliver javafx-swt.jar other than in one of the
-            // existing runtime modules.
-
-            dependsOn(buildModuleGraphicsTask) // we copy to the graphics module
-
-            if (COMPILE_SWT) {
-                def javafxSwtTask = tasks.getByName("javafxSwt$t.capital");
-                dependsOn(javafxSwtTask)
-                //enabled = COMPILE_SWT
-            }
-
-            // Copy javafx-swt.jar to the javafx-graphics module lib dir
-            from "${swtProject.buildDir}/libs/javafx-swt.jar"
-            into "${graphicsProject.buildDir}/${platformPrefix}module-lib"
-        }
-        graphicsProject.tasks.getByName("copyNativeFilesStandalone$t.capital").dependsOn(buildModuleSWT)
-        graphicsProject.tasks.getByName("copyLibFilesStandalone$t.capital").dependsOn(buildModuleSWT)
-        graphicsProject.tasks.getByName("copyLibFiles$t.capital").dependsOn(buildModuleSWT)
-        graphicsProject.tasks.getByName("modularPublicationJar$t.capital").dependsOn(buildModuleSWT)
-
-        dependsOn(
-            buildModuleBaseTask,
-            buildModuleGraphicsTask,
-            buildModuleMediaTask,
-            buildModuleWeb,
-            buildModuleSWT,
-            )
+        dependsOn(buildModuleMediaTask, buildModuleWeb)
     }
     buildModulesTask.dependsOn(buildModuleLibsTask)
 

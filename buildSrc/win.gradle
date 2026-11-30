@@ -24,6 +24,7 @@
  */
 
 ext.WIN = [:]
+if (IS_WINDOWS_XP) ext.WINXP = WIN
 
 WIN.canBuild = IS_WINDOWS
 if (!WIN.canBuild) return;
@@ -45,7 +46,7 @@ def HOST_ARCH = getWinArch(ext.OS_ARCH)
 def TARGET_ARCH = getWinArch(ext.TARGET_ARCH)
 def IS_CROSS = HOST_ARCH != TARGET_ARCH
 
-setupTools("windows_tools",
+setupTools(IS_WINDOWS_XP ? "windows_tools_winxp_${HOST_ARCH}" : "windows_tools",
     { propFile ->
         if (project.hasProperty('setupWinTools')) {
             setupWinTools(propFile)
@@ -57,6 +58,7 @@ setupTools("windows_tools",
                 environment([
                         "WINSDKPATH" : winsdkDir == null ? "" : winsdkDir,
                         "CONF"       : "/$CONF", // TODO does this mean the generated properties must be reset when in a different configuration?
+                        "JFX_WINXP"  : IS_WINDOWS_XP ? "1" : "0",
                         "VCARCH"     : IS_CROSS ? "${HOST_ARCH}_${TARGET_ARCH}" : TARGET_ARCH,
                         "SDKARCH"    : "/$TARGET_ARCH",
                 ]);
@@ -125,6 +127,7 @@ def ccFlags = ["/nologo", "/W3", "/EHsc", "/c",
         "/I$JDK_HOME/include", "/I$JDK_HOME/include/win32",
         ccDebugFlags].flatten();
 if (IS_STATIC_BUILD) ccFlags.add("/DSTATIC_BUILD")
+if (IS_WINDOWS_XP) ccFlags.add("/D_USING_V110_SDK71_")
 if (sourceDateEpoch != null) {
     ccFlags.add("/experimental:deterministic")
 }
@@ -133,7 +136,8 @@ def linkFlags = ["/nologo"]
 if (!IS_STATIC_BUILD) {
     linkFlags += ["/dll", "/manifest", "/opt:REF", "/incremental:no", "/dynamicbase", "/nxcompat"]
 }
-if (!IS_64) linkFlags.add("/safeseh");
+if (TARGET_ARCH == "x86") linkFlags.add("/safeseh");
+if (IS_WINDOWS_XP && !IS_STATIC_BUILD) linkFlags += ["/MACHINE:X86", "/SUBSYSTEM:WINDOWS,5.01"]
 if (IS_DEBUG_NATIVE) linkFlags.add("/debug");
 if (sourceDateEpoch != null) {
     linkFlags.add("/experimental:deterministic")
@@ -158,7 +162,9 @@ ext.WINDOWS_NATIVE_COMPILE_ENVIRONMENT = [
 ];
 def msvcVer = System.getenv("MSVC_VER")
 def msvcBinDir = ""
-if (hasProperty('toolchainDir')) {
+if (IS_WINDOWS_XP) {
+    msvcBinDir = "$WINDOWS_VS_VC_TOOLS_INSTALL_DIR/bin/Host${CPU_BITS}/x86"
+} else if (hasProperty('toolchainDir')) {
     msvcBinDir = "$WINDOWS_VS_VSINSTALLDIR/VC/bin/$TARGET_ARCH"
 } else if (winVsVer == 150) {
     def msvcInstallDir = ""
@@ -209,7 +215,9 @@ if (!file(RC).exists()) throw new GradleException("FAIL: cannot find RC: " + RC)
 if (!file(FXC).exists()) throw new GradleException("FAIL: cannot find FXC: " + FXC)
 
 def msvcRedstDir
-if (hasProperty('toolchainDir')) {
+if (IS_WINDOWS_XP) {
+    msvcRedstDir = "$WINDOWS_VS_VCINSTALLDIR/Redist/MSVC/14.16.27012/x86"
+} else if (hasProperty('toolchainDir')) {
     msvcRedstDir = "$WINDOWS_VS_VSINSTALLDIR/VC/Redist/$TARGET_ARCH"
 } else {
     def msvcRedistVer = System.getenv("MSVC_REDIST_VER")
@@ -224,12 +232,15 @@ def winSdkDllDir = "$WINDOWS_VS_WINSDKDLLINSTALLDIR/$TARGET_ARCH"
 
 def WINDOWS_DLL_VER = WINDOWS_VS_VER
 
-def windowsCRTVer = System.getenv("WINDOWS_CRT_VER") ?: WINDOWS_CRT_VER
+def windowsCRTVer = IS_WINDOWS_XP ? "141" : (System.getenv("WINDOWS_CRT_VER") ?: WINDOWS_CRT_VER)
 if (WINDOWS_VS_VER == "150") {
     WINDOWS_DLL_VER = "140"
 }
 
 def vs2017DllPath = cygpath("${msvcRedstDir}/Microsoft.VC${windowsCRTVer}.CRT")
+if (IS_WINDOWS_XP && (!file("$vs2017DllPath/vcruntime140.dll").isFile() || !file("$winSdkDllDir/ucrtbase.dll").isFile())) {
+    throw new GradleException("Missing x86 v141 CRT or Windows 10.0.10240 UCRT redistributable")
+}
 if (file(vs2017DllPath).exists()) {
     ext.WIN.VS2017DLLNames = [
         "msvcp140.dll",
@@ -239,6 +250,7 @@ if (file(vs2017DllPath).exists()) {
         "vcruntime140_1.dll"
     ];
     ext.WIN.VS2017DLLs = []
+    if (IS_WINDOWS_XP) ext.WIN.VS2017DLLNames.remove("vcruntime140_1.dll")
     ext.WIN.VS2017DLLNames.each { vsdll->
         ext.WIN.VS2017DLLs += "$vs2017DllPath/$vsdll"
     }
@@ -329,6 +341,7 @@ def rcFlags = [
     "/d", "\"JFX_FTYPE=${IS_STATIC_BUILD ? "0x7L" : "0x2L" }\"",
     "/nologo"
 ];
+if (IS_WINDOWS_XP) rcFlags += ["/d", "_USING_V110_SDK71_"]
 
 def defaultRcSource = file("${project("graphics").projectDir}/src/main/resources/version.rc");
 
@@ -357,7 +370,7 @@ WIN.glass.lib = "glass"
 
 WIN.decora = [:]
 WIN.decora.compiler = compiler
-WIN.decora.ccFlags = [IS_64 ? [] : ["/arch:SSE"], "/fp:fast", ccFlags].flatten()
+WIN.decora.ccFlags = [TARGET_ARCH == "x86" ? ["/arch:SSE"] : [], "/fp:fast", ccFlags].flatten()
 WIN.decora.linker = linker
 WIN.decora.linkFlags = [linkFlags].flatten()
 WIN.decora.lib = "decora_sse"
@@ -427,7 +440,7 @@ WIN.prismES2.nativeSource = [
 WIN.prismES2.compiler = compiler
 WIN.prismES2.ccFlags = ["/Ob1", "/GF", "/Gy", "/GS", "/DWIN32", ccFlags].flatten()
 WIN.prismES2.linker = linker
-WIN.prismES2.linkFlags = (IS_STATIC_BUILD ? [linkFlags] : [linkFlags, "/SUBSYSTEM:WINDOWS", "opengl32.lib", "gdi32.lib", "user32.lib", "kernel32.lib"]).flatten()
+WIN.prismES2.linkFlags = (IS_STATIC_BUILD ? [linkFlags] : [linkFlags, IS_WINDOWS_XP ? [] : ["/SUBSYSTEM:WINDOWS"], "opengl32.lib", "gdi32.lib", "user32.lib", "kernel32.lib"]).flatten()
 WIN.prismES2.lib = "prism_es2"
 WIN.prismES2.rcCompiler = rcCompiler;
 WIN.prismES2.rcSource = defaultRcSource
