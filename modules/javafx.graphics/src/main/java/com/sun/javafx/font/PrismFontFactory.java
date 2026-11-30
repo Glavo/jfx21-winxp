@@ -69,6 +69,7 @@ public abstract class PrismFontFactory implements FontFactory {
     private static final String jreDefaultFontLC = "lucida sans regular";
     private static final String jreDefaultFontFile = "LucidaSansRegular.ttf";
     private static final String CT_FACTORY = "com.sun.javafx.font.coretext.CTFactory";
+    private static final String XP_FACTORY = "com.sun.javafx.font.windows.XPFontFactory";
     private static final String DW_FACTORY = "com.sun.javafx.font.directwrite.DWFactory";
     private static final String FT_FACTORY = "com.sun.javafx.font.freetype.FTFactory";
 
@@ -162,7 +163,7 @@ public abstract class PrismFontFactory implements FontFactory {
     }
 
     private static String getNativeFactoryName() {
-        if (isWindows) return DW_FACTORY;
+        if (isWindows) return PlatformUtil.isWinVistaOrLater() ? DW_FACTORY : XP_FACTORY;
         if (isMacOSX || isIOS) return CT_FACTORY;
         if (isLinux || isAndroid) return FT_FACTORY;
         return null;
