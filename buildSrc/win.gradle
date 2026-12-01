@@ -360,6 +360,12 @@ WIN.glass.rcFlags = [
     "/d", "JFX_INTERNAL_NAME=glass",
     rcFlags].flatten();
 WIN.glass.ccFlags = [ccFlags, "/WX"].flatten()
+if (IS_WINDOWS_XP) {
+    // XP does not allocate static TLS for Glass when the JVM loads it at runtime.
+    WIN.glass.ccFlags += ["/Zc:threadSafeInit-"]
+    // Include the flags file in NativeCompileTask's per-object dependency check.
+    WIN.glass.nativeSource = [WIN.glass.nativeSource, rootProject.file("buildSrc/win.gradle")]
+}
 if (WINDOWS_VS_VER != "100") WIN.glass.ccFlags -= ["/WX"]
 WIN.glass.linker = linker
 WIN.glass.linkFlags = (IS_STATIC_BUILD ? [linkFlags] : [linkFlags, "delayimp.lib", "gdi32.lib", "urlmon.lib", "Comdlg32.lib",
