@@ -24,7 +24,7 @@
  */
 
 #include "common.h"
-#include <UIAutomation.h>
+#include "UiaCore.h"
 
 #include "GlassApplication.h"
 #include "ViewContainer.h"
@@ -241,7 +241,7 @@ void ViewContainer::HandleViewPaintEvent(HWND hwnd, UINT msg, WPARAM wParam, LPA
 
 LRESULT ViewContainer::HandleViewGetAccessible(HWND hwnd, WPARAM wParam, LPARAM lParam)
 {
-    if (!GetGlassView()) {
+    if (!UiaCore::api || !GetGlassView()) {
         return NULL;
     }
 
@@ -264,7 +264,7 @@ LRESULT ViewContainer::HandleViewGetAccessible(HWND hwnd, WPARAM wParam, LPARAM 
          * effectively disabling accessibility for the window.
          */
         if (pProvider) {
-            lr = UiaReturnRawElementProvider(hwnd, wParam, lParam, reinterpret_cast<IRawElementProviderSimple*>(pProvider));
+            lr = UiaCore::api->returnRawElementProvider(hwnd, wParam, lParam, reinterpret_cast<IRawElementProviderSimple*>(pProvider));
         }
     } else if (static_cast<long>(lParam) == static_cast<long>(OBJID_CLIENT)) {
 
@@ -277,7 +277,7 @@ LRESULT ViewContainer::HandleViewGetAccessible(HWND hwnd, WPARAM wParam, LPARAM 
          */
         UINT screenReader = 0;
         ::SystemParametersInfo(SPI_GETSCREENREADER, 0, &screenReader, 0);
-        if (screenReader && UiaClientsAreListening()) {
+        if (screenReader && UiaCore::api->clientsAreListening()) {
             JNIEnv* env = GetEnv();
             if (env) {
 

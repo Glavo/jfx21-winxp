@@ -4569,7 +4569,8 @@ compileTargets { t ->
 
         def sdkDirName = "${platformPrefix}sdk"
         def sdkDir = "${rootProject.buildDir}/${sdkDirName}"
-        def sdkBundleName = "javafx-sdk-${RELEASE_VERSION}"
+        def xpSdk = t.name == "winxp"
+        def sdkBundleName = "javafx-sdk-${RELEASE_VERSION}" + (xpSdk ? "-winxp-x86" : "")
         def sdkArtifactsDir = "${artifactsDir}/${sdkBundleName}"
 
         def docsDirName = "javadoc"
@@ -4626,7 +4627,7 @@ compileTargets { t ->
         }
         zips.dependsOn(zipsTask)
 
-        def zipSdkTask = task("zipSdk$t.capital", type: Zip, dependsOn: publicExportsTask) {
+        def zipSdkTask = task("zipSdk$t.capital", type: Zip, dependsOn: xpSdk ? sdk : publicExportsTask) {
             destinationDirectory = file("${bundlesDir}")
             archiveFileName = "${sdkBundleName}.zip"
             includeEmptyDirs = false
@@ -4635,12 +4636,42 @@ compileTargets { t ->
                 dirMode = 0755
                 fileMode = 0755
             }
-            from sdkArtifactsDir
+            if (xpSdk) {
+                from(sdkDir) { spec ->
+                    spec.include "src.zip", "lib/javafx.properties", "lib/javafx-swt.jar"
+                    ["base", "graphics", "controls", "fxml", "swing"].each { module ->
+                        spec.include "lib/javafx.${module}.jar", "legal/javafx.${module}/**"
+                    }
+                    ["glass", "decora", "prism", "prismSW", "prismD3D", "iio", "font"].each { component ->
+                        spec.include "bin/${targetProperties[component].lib}.dll"
+                    }
+                    (targetProperties.VS2017DLLNames + targetProperties.WinSDKDLLNames).each { dll ->
+                        spec.include "bin/${dll}"
+                    }
+                }
+                from("doc-files/README-winxp.md") { rename { "README.md" } }
+                from({
+                    def path = findProperty("WINXP_RUNTIME_JDK")
+                    if (!path) throw new GradleException("Set -PWINXP_RUNTIME_JDK to the extracted win-games.uk XP x86 JDK 21.0.11")
+                    def home = rootProject.file(path)
+                    def release = new Properties()
+                    new File(home, "release").withInputStream { release.load(it) }
+                    if (release.OS_ARCH != '"x86"' || release.OS_NAME != '"Windows"' ||
+                        release.IMPLEMENTOR != '"win-games.uk"' || release.JAVA_VERSION != '"21.0.11"' ||
+                        !new File(home, "bin/java.exe").isFile() || !new File(home, "lib/modules").isFile()) {
+                        throw new GradleException("Expected the win-games.uk XP x86 JDK 21.0.11 in $home")
+                    }
+                    home
+                }) { into "jdk" }
+            } else {
+                from sdkArtifactsDir
+            }
             into "${sdkBundleName}"
         }
         zipsTask.dependsOn(zipSdkTask)
 
         def zipDocsTask = task("zipDocs$t.capital", type: Zip, dependsOn: zipSdkTask) {
+            if (xpSdk) dependsOn(publicExportsTask)
             destinationDirectory = file("${bundlesDir}")
             archiveFileName = "${docsBundleName}.zip"
             includeEmptyDirs = false

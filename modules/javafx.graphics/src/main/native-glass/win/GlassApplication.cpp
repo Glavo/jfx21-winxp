@@ -29,6 +29,7 @@
 
 #include "GlassApplication.h"
 #include "GlassClipboard.h"
+#include "UiaCore.h"
 #include "GlassScreen.h"
 #include "GlassWindow.h"
 #include "Timer.h"
@@ -333,6 +334,7 @@ JNIEXPORT void JNICALL Java_com_sun_glass_ui_win_WinApplication_initIDs
 #endif
 
     GlassApplication::overrideUIScale = overrideUIScale;
+    UiaCore::initialize();
 
     javaIDs.Application.reportExceptionMID =
         env->GetStaticMethodID(cls, "reportException", "(Ljava/lang/Throwable;)V");

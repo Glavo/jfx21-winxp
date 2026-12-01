@@ -27,6 +27,7 @@
 #include "common.h"
 #include "com_sun_glass_ui_win_WinAccessible.h"
 #include "GlassAccessible.h"
+#include "UiaCore.h"
 #include "GlassTextRangeProvider.h"
 #include "GlassApplication.h"
 
@@ -338,6 +339,8 @@ IFACEMETHODIMP GlassAccessible::QueryInterface(REFIID riid, void** ppInterface)
 IFACEMETHODIMP GlassAccessible::get_HostRawElementProvider(IRawElementProviderSimple** pRetVal)
 {
     if (pRetVal == NULL) return E_INVALIDARG;
+    *pRetVal = NULL;
+    if (!UiaCore::api) return S_OK;
     JNIEnv* env = GetEnv();
     if (env == NULL) return E_FAIL;
     jlong hwnd = env->CallLongMethod(m_jAccessible, mid_get_HostRawElementProvider);
@@ -347,7 +350,7 @@ IFACEMETHODIMP GlassAccessible::get_HostRawElementProvider(IRawElementProviderSi
     // when invoked with NULL hwnd. We use NULL hwnds to represent "lightweight" accessibles.
     // If we don't ignore it and return it from GlassAccessible::get_HostRawElementProvider,
     // then a11y is broken on Windows 7.
-    UiaHostProviderFromHwnd(reinterpret_cast<HWND>(hwnd), pRetVal);
+    UiaCore::api->hostProviderFromHwnd(reinterpret_cast<HWND>(hwnd), pRetVal);
 
     return S_OK;
 }
@@ -1302,9 +1305,10 @@ JNIEXPORT void JNICALL Java_com_sun_glass_ui_win_WinAccessible__1destroyGlassAcc
 JNIEXPORT jlong JNICALL Java_com_sun_glass_ui_win_WinAccessible_UiaRaiseAutomationEvent
   (JNIEnv *env, jclass jClass, jlong jAccessible, jint id)
 {
+    if (!UiaCore::api) return S_FALSE;
     GlassAccessible* acc = reinterpret_cast<GlassAccessible*>(jAccessible);
     IRawElementProviderSimple* pProvider = static_cast<IRawElementProviderSimple*>(acc);
-    return (jlong)UiaRaiseAutomationEvent(pProvider, (EVENTID)id);
+    return (jlong)UiaCore::api->raiseAutomationEvent(pProvider, (EVENTID)id);
 }
 
 /*
@@ -1315,6 +1319,7 @@ JNIEXPORT jlong JNICALL Java_com_sun_glass_ui_win_WinAccessible_UiaRaiseAutomati
 JNIEXPORT jlong JNICALL Java_com_sun_glass_ui_win_WinAccessible_UiaRaiseAutomationPropertyChangedEvent
   (JNIEnv *env, jclass jClass, jlong jAccessible, jint id, jobject oldV, jobject newV)
 {
+    if (!UiaCore::api) return S_FALSE;
     GlassAccessible* acc = reinterpret_cast<GlassAccessible*>(jAccessible);
     IRawElementProviderSimple* pProvider = static_cast<IRawElementProviderSimple*>(acc);
     VARIANT ov = {0}, nv = {0};
@@ -1325,7 +1330,7 @@ JNIEXPORT jlong JNICALL Java_com_sun_glass_ui_win_WinAccessible_UiaRaiseAutomati
     hr = GlassAccessible::copyVariant(env, newV, &nv);
     if (FAILED(hr)) return (jlong)hr;
 
-    return (jlong)UiaRaiseAutomationPropertyChangedEvent(pProvider, (PROPERTYID)id, ov, nv);
+    return (jlong)UiaCore::api->raiseAutomationPropertyChangedEvent(pProvider, (PROPERTYID)id, ov, nv);
 }
 
 /*
@@ -1336,5 +1341,5 @@ JNIEXPORT jlong JNICALL Java_com_sun_glass_ui_win_WinAccessible_UiaRaiseAutomati
 JNIEXPORT jboolean JNICALL Java_com_sun_glass_ui_win_WinAccessible_UiaClientsAreListening
   (JNIEnv *env, jclass jClass)
 {
-    return UiaClientsAreListening() ? JNI_TRUE : JNI_FALSE;
+    return UiaCore::api && UiaCore::api->clientsAreListening() ? JNI_TRUE : JNI_FALSE;
 }
