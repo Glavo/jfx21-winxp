@@ -211,10 +211,13 @@ jobject StandardFileChooser_Show(HWND owner, LPCTSTR folder, LPCTSTR filename, L
 
     switch(type) {
         case com_sun_glass_ui_CommonDialogs_Type_OPEN:
+            ofn.Flags |= OFN_FILEMUSTEXIST;
             ret = ::GetOpenFileName(&ofn);
             break;
         case com_sun_glass_ui_CommonDialogs_Type_SAVE:
             ofn.Flags |= OFN_OVERWRITEPROMPT;
+            // Let the current filter supply the extension before the overwrite prompt.
+            ofn.lpstrDefExt = L"";
             ret = ::GetSaveFileName(&ofn);
             break;
     }
@@ -371,7 +374,9 @@ jstring StandardFolderChooser_Show(HWND owner, LPCTSTR folder, LPCTSTR title)
     }
 
     wchar_t selectedFolder[MAX_PATH] = _T("");
-    if (SHGetTargetFolderPath(p, selectedFolder) != S_OK) {
+    HRESULT hr = SHGetTargetFolderPath(p, selectedFolder);
+    CoTaskMemFree(p);
+    if (hr != S_OK) {
         return NULL;
     }
     return CreateJString(env, selectedFolder);
